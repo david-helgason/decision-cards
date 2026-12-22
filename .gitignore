@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+# A film for the local look is each person's own
+skills/decisions-page/sample-film.mp4
+skills/decisions-page/sample-film.webm

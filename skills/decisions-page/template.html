@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROJECT decisions</title>
+<meta name="claude:search" content="A running list of open decisions for a software project. Each decision is a card with a short context, a recommended choice, buttons to answer and a note field. Answers are saved so the assistant can read them and act. A decision log, review queue or approval list.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout: one column of cards, 720px at most, a sticky bar of three filters with counts on top; each card is a picture of the mechanism and a drawn panel per choice. */
+  --bg: #f2eff1;
+  --card: #fcfbfc;
+  --ink: #231b22;
+  --soft: #6c626b;
+  --line: #ddd5db;
+  --accent: #8a2f6b;       /* a plum, dark enough for text */
+  --accent-fill: #f4ddea;
+  --done: #2b7550;
+  --done-fill: #dcebe0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #181318; --card: #221b21; --ink: #ece6ea; --soft: #a59aa3; --line: #3b323a;
+    --accent: #e791c8; --accent-fill: #46213b; --done: #7fc79c; --done-fill: #1c3325;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #181318; --card: #221b21; --ink: #ece6ea; --soft: #a59aa3; --line: #3b323a;
+  --accent: #e791c8; --accent-fill: #46213b; --done: #7fc79c; --done-fill: #1c3325;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.45 var(--body); }
+main { max-width: 720px; margin: 0 auto; padding: 0 16px 64px; display: flex; flex-direction: column; gap: 14px; }
+header { padding: 22px 0 0; }
+h1 { font: 600 26px/1.1 var(--display); margin: 0 0 4px; letter-spacing: .01em; }
+.sub { color: var(--soft); font-size: 14px; margin: 0; }
+.bar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 10px 0; display: flex; gap: 8px; border-bottom: 1px solid var(--line); }
+.tab { flex: 1; font: 500 14px var(--body); color: var(--soft); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px; cursor: pointer; }
+.tab[aria-pressed="true"] { color: var(--ink); background: var(--card); border-color: var(--ink); }
+.tools { display: flex; gap: 8px; justify-content: space-between; padding: 8px 0 0; }
+.tool { font: 500 13px var(--body); color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.tool:disabled { color: var(--soft); opacity: .5; cursor: default; }
+.tab b { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 4px; }
+#list { display: flex; flex-direction: column; gap: 14px; }
+.group { font: 600 13px var(--display); text-transform: uppercase; letter-spacing: .08em; color: var(--soft); margin: 10px 0 -6px; }
+.group[hidden], .card[hidden] { display: none; }
+.card { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 10px; transition: border-color .6s ease, opacity .32s ease, height .32s ease, padding .32s ease, margin .32s ease; }
+/* A decided card takes its decided look (.6s). On a tab that filters it out it then shrinks to one line where it stood (what was decided, and Undo),
+   stays a few seconds and closes (.32s; HOLD, SLIP and GONE in the script). */
+.card > * { transition: opacity .6s ease; }
+.state { transition: opacity .6s ease, background-color .6s ease, color .6s ease; }
+.card.answered { border-left-color: var(--soft); }
+.card.answered > :not(.top):not(.note):not(.ask):not(.slip) { opacity: .5; }
+/* Full strength again under keyboard focus or a real pointer. Not after a tap: a touch screen leaves the card "hovered", and the dimming would never show. */
+.card.answered:has(:focus-visible) > *, .card.shelved:has(:focus-visible) > * { opacity: 1; transition-duration: .15s; }
+@media (hover: hover) and (pointer: fine) { .card.answered:hover > *, .card.shelved:hover > * { opacity: 1; transition-duration: .15s; } }
+.slip { display: none; }
+.card.slipped { padding: 8px 10px 8px 14px; gap: 0; animation: landed 1.4s ease; }
+.card.slipped > * { display: none; }
+.card.slipped > .slip { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.slip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slip .tool { background: var(--card); min-height: 40px; padding: 6px 14px; }
+@keyframes landed { from { background-color: var(--accent-fill); } }
+@media (prefers-reduced-motion: reduce) { .card, .card > *, .state { transition: none; } .card.slipped { animation: none; } }
+#list.decided .card.answered > * { opacity: 1; }
+.card.done { border-left-color: var(--done); }
+.card.shelved { border-left-style: dashed; }
+.card.shelved > :not(.top):not(.reply):not(.slip) { opacity: .5; }
+.card h2 { font: 600 17px/1.25 var(--body); margin: 0; text-wrap: balance; }
+.card p { margin: 0; color: var(--soft); font-size: 15px; }
+.top { display: flex; align-items: center; gap: 8px; }
+.when { color: var(--soft); font-size: 12px; }
+.state { font: 500 12px var(--body); padding: 2px 8px; border-radius: 99px; background: var(--accent-fill); color: var(--accent); }
+.answered .state { background: var(--line); color: var(--ink); }
+.done .state { background: var(--done-fill); color: var(--done); }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+.opt { font: 15px var(--body); color: var(--ink); background: var(--bg); border: 1.5px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.opt svg, .fig svg { display: block; width: 100%; height: auto; color: var(--ink); }
+.opt .name { font-weight: 600; display: grid; grid-template-columns: 14px 1fr; column-gap: 8px; align-items: start; }
+.opt .name::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--soft); margin-top: 4px; box-sizing: border-box; }
+.opt .name .badge { margin-left: 6px; white-space: nowrap; }
+.opt[aria-pressed="true"] .name::before { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--card); }
+.opt .why { color: var(--soft); font-size: 14px; }
+.opt .badge { font: 500 12px var(--body); color: var(--accent); background: var(--accent-fill); border-radius: 99px; padding: 1px 8px; }
+.opt[aria-pressed="true"] { background: var(--card); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.opt:disabled { cursor: default; opacity: .8; }
+/* A choice is one box: its button and, under a line inside the same box, the clips and pictures that belong to it
+   (beside the button, not in it, so playing one is not a pick). */
+.choice { display: flex; flex-direction: column; min-width: 0; background: var(--bg); border: 1.5px solid var(--line); border-radius: 10px; }
+.choice.picked { background: var(--card); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.choice .opt, .choice .opt[aria-pressed="true"] { flex: 1; border: 0; background: none; box-shadow: none; border-radius: 8.5px; }
+.choice .media { padding: 8px 10px 10px; border-top: 1px solid var(--line); }
+.media { display: flex; flex-direction: column; gap: 8px; }
+.aside { font: 600 12px var(--display); text-transform: uppercase; letter-spacing: .08em; color: var(--soft); }
+.fig svg + figcaption + .media, .fig .more + .media { margin-top: 10px; }
+.medium { margin: 0; }
+.medium audio { display: block; width: 100%; height: 40px; }
+.medium video { display: block; width: 100%; height: auto; max-height: 70vh; border-radius: 8px; background: #000; }
+.medium figcaption { color: var(--soft); font-size: 13px; margin-top: 2px; }
+.medium.clip figcaption { color: var(--ink); margin: 0 0 4px; }
+.pic { display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: none; cursor: zoom-in; }
+.pic img, .popbody img.full { display: block; width: 100%; height: auto; }
+.fig .pic { max-width: 520px; margin: 0 auto; }
+.fig svg { max-width: 380px; margin: 0 auto; }
+.fig { margin: 0; background: var(--bg); border-radius: 10px; padding: 10px; }
+.fig figcaption { color: var(--soft); font-size: 13px; margin-top: 6px; }
+.fig[hidden] { display: none; }
+.more { align-self: flex-start; font: 500 15px var(--body); color: var(--card); background: var(--accent); border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; margin-top: 8px; }
+dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(680px, calc(100vw - 24px)); max-height: calc(100% - 24px); background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+.pophead { position: sticky; top: 0; background: var(--card); display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.pophead h3 { font: 600 16px var(--body); margin: 0; flex: 1; }
+.pophead button { font: 500 14px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.pophead button[aria-pressed="true"] { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.popbody { padding: 14px; }
+.popbody h4 { font: 600 13px var(--display); text-transform: uppercase; letter-spacing: .08em; color: var(--soft); margin: 14px 0 6px; }
+.popbody h4:first-child { margin-top: 0; }
+.popbody ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+.opts[hidden], .lines[hidden], .when[hidden] { display: none; }
+/* A card that asks for an order: its lines, each with an up and a down button. */
+.lines { display: flex; flex-direction: column; gap: 6px; }
+.line { display: flex; align-items: center; gap: 8px; background: var(--bg); border: 1.5px solid var(--line); border-radius: 10px; padding: 6px 6px 6px 12px; font-size: 15px; }
+.line .n { color: var(--soft); font-variant-numeric: tabular-nums; min-width: 1.2em; }
+.line .words { flex: 1; min-width: 0; }
+.line button { font: 16px var(--body); color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; width: 44px; height: 40px; cursor: pointer; }
+.line button:disabled { opacity: .3; cursor: default; }
+.note { display: flex; gap: 8px; align-items: flex-end; }
+textarea { flex: 1; font: 15px/1.4 var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 42px; resize: vertical; }
+.save { font: 500 14px var(--body); color: var(--ink); background: var(--card); border: 1px solid var(--ink); border-radius: 8px; padding: 10px 12px; cursor: pointer; min-height: 42px; }
+.save:not(:disabled) { color: var(--card); background: var(--accent); border-color: var(--accent); }
+.save:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
+.reply { font-size: 14px; color: var(--done); }
+/* Asked before a decision already made is changed. */
+.ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--accent-fill); border-radius: 8px; padding: 10px; font-size: 14px; }
+.ask[hidden] { display: none; }
+.ask span { flex: 1 1 220px; }
+.ask .tool { background: var(--card); min-height: 42px; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msg { color: var(--soft); font-size: 15px; padding: 24px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PROJECT decisions</h1>
+    <p class="sub">Tap a choice, add a note if you like, then Decide. A note alone can decide too. Claude reads this list and builds from it.</p>
+  </header>
+  <div class="bar" role="group" aria-label="Which decisions to show">
+    <button class="tab" data-show="all" aria-pressed="false">All<b id="n-all">0</b></button>
+    <button class="tab" data-show="open" aria-pressed="true">Outstanding<b id="n-open">0</b></button>
+    <button class="tab" data-show="decided" aria-pressed="false">Decided<b id="n-decided">0</b></button>
+    <button class="tab" data-show="shelved" aria-pressed="false">Shelved<b id="n-shelved">0</b></button>
+  </div>
+  <div class="tools">
+    <button class="tool" id="sort"></button>
+    <button class="tool" id="undo" disabled>Undo</button>
+  </div>
+  <div id="list"></div>
+  <p class="msg" id="msg">Loading the decisions…</p>
+</main>
+<dialog id="pop"><div class="pophead"><h3 id="pop-title"></h3><span id="pop-tabs"></span><button id="pop-close">Close</button></div><div class="popbody" id="pop-body"></div></dialog>
+<script type="module">
+const list = document.getElementById('list'), msg = document.getElementById('msg');
+// Nothing is decided by a tap: a tapped choice (picks), a note being written (drafts) and a changed order (orders) wait here until Decide.
+const state = { show: 'open', sort: 'proposed', undo: null, drafts: {}, picks: {}, orders: {} };
+const rows = new Map();      // id -> the decision as last read
+const cards = new Map();     // id -> its elements
+let db = null;
+
+
+// ---- Pictures: drawn here, keyed by the decision and by the choice's words. Nothing in them comes from saved data.
+const A = 'var(--accent)', G = 'var(--done)', S = 'var(--soft)', F = 'var(--accent-fill)';
+const svg = (h, body, label) => `<svg viewBox="0 0 300 ${h}" role="img" aria-label="${label}" font-family="IBM Plex Sans, sans-serif">${body}</svg>`;
+const t = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${o.size || 11}" text-anchor="${o.at || 'start'}" fill="${o.fill || 'currentColor'}" font-weight="${o.bold ? 600 : 400}"${o.strike ? ' text-decoration="line-through"' : ''}>${s}</text>`;
+const box = (x, y, w, h, s, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx ?? 6}" fill="${o.fill || 'none'}" stroke="${o.stroke || 'currentColor'}" stroke-width="${o.sw || 1.2}"${o.dash ? ' stroke-dasharray="4 3"' : ''}/>` + (s ? t(x + w / 2, y + h / 2 + 4, s, { at: 'middle', fill: o.ink, bold: o.bold }) : '');
+function arrow(x1, y1, x2, y2, o = {}) {
+  const c = o.color || 'currentColor', a = Math.atan2(y2 - y1, x2 - x1), r = 7;
+  const p = (d) => `${(x2 - r * Math.cos(a + d)).toFixed(1)},${(y2 - r * Math.sin(a + d)).toFixed(1)}`;
+  const head = o.stop
+    ? `<line x1="${x2 - 6 * Math.sin(a)}" y1="${y2 + 6 * Math.cos(a)}" x2="${x2 + 6 * Math.sin(a)}" y2="${y2 - 6 * Math.cos(a)}" stroke="${c}" stroke-width="2.5"/>`
+    : `<polygon points="${x2},${y2} ${p(0.45)} ${p(-0.45)}" fill="${c}"/>`;
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="1.6"${o.dash ? ' stroke-dasharray="5 4"' : ''}/>` + head;
+}
+const cross = (x, y, c = A) => `<path d="M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x + 5} ${y - 5}L${x - 5} ${y + 5}" stroke="${c}" stroke-width="2"/>`;
+const tick = (x, y, c = G) => `<path d="M${x - 5} ${y}L${x - 1} ${y + 4}L${x + 6} ${y - 5}" stroke="${c}" stroke-width="2" fill="none"/>`;
+
+function pair(left, right, says, o = {}) {
+  const on = { fill: F, stroke: A, bold: true }, off = { stroke: S, ink: S };
+  return svg(104,
+    box(20, 16, 110, 30, left, o.left === 'on' ? on : o.left === 'off' ? off : {}) + box(170, 16, 110, 30, right, o.right === 'on' ? on : o.right === 'off' ? off : {})
+    + (o.cross ? arrow(132, 31, 168, 31, { color: o.cross === 'no' ? S : G }) + (o.cross === 'no' ? t(150, 26, '×', { at: 'middle', fill: A, bold: true }) : '') : '')
+    + t(150, 72, says, { at: 'middle', bold: true }) + (o.sub ? t(150, 92, o.sub, { at: 'middle', fill: o.warn ? A : S }) : ''),
+    says + (o.sub ? '; ' + o.sub : ''));
+}
+// A small graph, input across and output up, both from 0 to 1: each line is { f, color, dash, steps (drawn as that many stairs), says }.
+function graph(lines, says, o = {}) {
+  const X = (x) => 40 + x * 220, Y = (y) => 92 - y * 78;
+  let body = `<line x1="40" y1="92" x2="260" y2="92" stroke="${S}" stroke-width="1"/><line x1="40" y1="92" x2="40" y2="14" stroke="${S}" stroke-width="1"/>`
+    + t(150, 103, o.x || 'in', { at: 'middle', fill: S, size: 9 }) + t(36, 18, o.y || 'out', { at: 'end', fill: S, size: 9 });
+  let row = 0;
+  for (const l of lines) {
+    const n = l.steps || 60, pts = [];
+    for (let i = 0; i <= n; i++) {
+      const x = i / n, y = Math.max(0, Math.min(1, l.f(x)));
+      if (l.steps && i) pts.push(`${X(x).toFixed(1)},${Y(Math.max(0, Math.min(1, l.f((i - 1) / n)))).toFixed(1)}`);
+      pts.push(`${X(x).toFixed(1)},${Y(y).toFixed(1)}`);
+    }
+    body += `<polyline points="${pts.join(' ')}" fill="none" stroke="${l.color || 'currentColor'}" stroke-width="${l.w || 1.8}"${l.dash ? ' stroke-dasharray="4 3"' : ''}/>`;
+    // (Its words in a list at the top left, where no curve of this kind goes, each with a piece of its line.)
+    if (l.says) { const y = 22 + 13 * row++; body += `<line x1="48" y1="${y - 3}" x2="62" y2="${y - 3}" stroke="${l.color || 'currentColor'}" stroke-width="1.8"${l.dash ? ' stroke-dasharray="4 3"' : ''}/>` + t(66, y, l.says, { fill: l.color || 'currentColor', size: 10 }); }
+  }
+  return svg(108, body + (o.more || ''), says);
+}
+const RED = '#d9534f', GRN = '#3f9b5c', BLU = '#4a7fd6';      // for the lines of a graph
+const FIG = {
+  // 'a-key': { svg: svg(110, box(20, 14, 80, 30, 'Before') + arrow(104, 29, 196, 29) + box(200, 14, 80, 30, 'After'), 'What the drawing shows'), says: 'One sentence under it.' },
+  // 'b-key': { svg: …, says: '…', more: ['See it', () => openPop('Popup title', { 'New': NEW_HTML, 'Today': OLD_HTML })] },
+};
+const OPT = {
+  // 'a-key': { 'First choice, word for word': [pair('Mac', 'iPad', 'what happens', { cross: 'yes', sub: 'what it costs' }), 'One line: what you get.'], 'Second choice': [pair('Mac', 'iPad', 'not sent', { cross: 'no' }), 'One line.'] },
+};
+
+// A look on localhost (look.mjs beside the skill): the sample's own drawings.
+if (location.hostname === 'localhost' && window.SAMPLE_DRAW) { const s = window.SAMPLE_DRAW({ svg, t, box, arrow, tick, cross, pair, graph, A, G, S, F }); Object.assign(FIG, s.FIG || {}); Object.assign(OPT, s.OPT || {}); }
+
+// ---- Popups: the thing itself, to look at before deciding.
+const pop = document.getElementById('pop');
+document.getElementById('pop-close').addEventListener('click', () => pop.close());
+pop.addEventListener('click', e => { if (e.target === pop) pop.close(); });
+function openPop(title, views) {
+  const tabs = document.getElementById('pop-tabs'), body = document.getElementById('pop-body');
+  document.getElementById('pop-title').textContent = title;
+  const names = Object.keys(views);
+  const show = (n) => { body.innerHTML = views[n]; for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.textContent === n)); body.scrollTop = 0; };
+  tabs.replaceChildren(...(names.length > 1 ? names.map(n => { const b = el('button', '', n); b.addEventListener('click', () => show(n)); return b; }) : []));
+  show(names[0]);
+  pop.showModal ? pop.showModal() : pop.setAttribute('open', '');
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function statusOf(d) { return d.status === 'shelved' ? 'shelved' : d.status === 'done' ? 'done' : (d.answer || d.note || (Array.isArray(d.lines) && d.lines.length)) ? 'answered' : 'open'; }
+// What the card shows before Decide: the tapped choice or the saved one; the order as moved, as saved, or as proposed (items).
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const isOrder = (d) => Array.isArray(d.items) && d.items.length > 0;
+const savedLines = (d) => (Array.isArray(d.lines) && d.lines.length ? d.lines : null);
+const shownAnswer = (id, d) => (id in state.picks ? state.picks[id] : d.answer || '');
+const shownLines = (id, d) => state.orders[id] || savedLines(d) || d.items || [];
+// What Decide would save, or null when there is nothing to decide. An open order card can be decided as proposed.
+function pending(id, d) {
+  if (!d) return null;
+  const f = {};
+  if (id in state.picks && state.picks[id] !== (d.answer || '')) f.answer = state.picks[id];
+  if (id in state.drafts && state.drafts[id].trim() !== (d.note || '')) f.note = state.drafts[id].trim();
+  if (isOrder(d) && d.status !== 'done') {
+    if (state.orders[id] && !same(state.orders[id], savedLines(d))) f.lines = state.orders[id];
+    else if (!savedLines(d) && d.status !== 'shelved') f.lines = [...d.items];
+  }
+  return Object.keys(f).length ? f : null;
+}
+const day = (iso) => { const n = Date.parse(iso || ''); return n ? new Date(n).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+const says = { open: 'Open', answered: 'Decided', done: 'Done', shelved: 'Shelved' };
+
+// ---- Clips and pictures: files published beside the page, named by relative path. One item is { clip: 'clips/a.mp4', says: 'what it is' }
+// (sound), { video: 'clips/a.mp4', says: '…', poster: 'pics/a.jpg' } (moving picture; the poster is optional) or { pic: 'pics/a.png', says: '…' }. A choice takes a list as the third thing in its OPT entry: it shows inside that choice's box.
+// A card takes one as FIG[key].media, for what is no choice (how it is today); FIG[key].aside is the heading over it.
+function media(items, aside) {
+  if (!items?.length) return null;
+  const all = el('div', 'media');
+  if (aside) all.append(el('div', 'aside', aside));
+  for (const m of items) {
+    const f = el('figure', m.clip || m.video ? 'medium clip' : 'medium');
+    if (m.clip || m.video) {
+      const a = el(m.video ? 'video' : 'audio'); a.controls = true; a.preload = m.video ? 'metadata' : 'none';
+      if (m.video) { a.playsInline = true; a.setAttribute('playsinline', ''); if (m.poster) a.poster = m.poster; }
+      a.src = m.video || m.clip; if (m.says) { f.append(el('figcaption', '', m.says)); a.setAttribute('aria-label', m.says); } f.append(a); all.append(f); continue;
+    }
+    else if (m.pic) {
+      const b = el('button', 'pic'), i = el('img'); i.loading = 'lazy'; i.alt = m.says || ''; i.src = m.pic; b.append(i);
+      b.addEventListener('click', () => { openPop(m.says || 'Picture', { Picture: '<img class="full" alt="">' }); document.querySelector('#pop-body img.full').src = m.pic; });
+      f.append(b);
+    }
+    if (m.says) f.append(el('figcaption', '', m.says));
+    all.append(f);
+  }
+  return all;
+}
+// One clip at a time: starting one stops the others.
+document.addEventListener('play', e => { for (const a of document.querySelectorAll('audio, video')) if (a !== e.target) a.pause(); }, true);
+
+async function write(id, fields, undoing = false) {
+  if (!rows.has(id)) return;
+  // One step of Undo: what the changed fields held before.
+  const was = rows.get(id), before = Object.fromEntries(Object.keys(fields).map(k => [k, was[k] ?? (k === 'lines' ? [] : '')])), own = cards.get(id);
+  state.undo = undoing ? null : { id, fields: before };
+  if (own) own.back = undoing ? null : before;     // (the same step, kept with the card for the Undo on its line)
+  document.getElementById('undo').disabled = !state.undo;
+  // Shown at once; the database's own word follows. On a look on localhost there is no database.
+  rows.set(id, { ...was, ...fields }); draw();
+  if (!db) return;
+  try { await db.doc('decisions/' + id).update(fields); }
+  catch (e) { rows.set(id, was); state.undo = null; if (own) own.back = null; document.getElementById('undo').disabled = true; draw(); msg.hidden = false; msg.textContent = 'That could not be saved. Check the connection and decide again.'; }
+}
+
+function make(id) {
+  const card = el('section', 'card'), top = el('div', 'top'), state_ = el('span', 'state'), when = el('span', 'when'), h = el('h2'), p = el('p'), opts = el('div', 'opts'), order = el('div', 'lines'), fig = el('figure', 'fig');
+  top.append(state_, when);
+  const f = FIG[id];
+  if (f?.svg) { fig.innerHTML = f.svg; fig.append(el('figcaption', '', f.says)); }
+  if (f?.more) { const b = el('button', 'more', f.more[0]); b.addEventListener('click', f.more[1]); fig.append(b); }
+  if (f?.media) fig.append(media(f.media, f.aside ?? 'Not a choice'));
+  if (!f) fig.hidden = true;
+  // The note line and Decide: nothing is saved before Decide, which takes the tapped choice, the note and the order together.
+  const note = el('div', 'note'), ta = el('textarea'), save = el('button', 'save', 'Decide'), reply = el('div', 'reply');
+  ta.id = 'note-' + id; ta.rows = 1; ta.placeholder = 'Note for Claude'; ta.setAttribute('aria-label', 'Note for Claude');
+  save.disabled = true;
+  ta.addEventListener('input', () => {
+    if (ta.value.trim() === (rows.get(id)?.note || '')) delete state.drafts[id]; else state.drafts[id] = ta.value;
+    save.disabled = !pending(id, rows.get(id));
+  });
+  const decide = () => {
+    const f = pending(id, rows.get(id)); ask.hidden = true; if (!f) return;
+    delete state.drafts[id]; delete state.picks[id]; delete state.orders[id];
+    if ('note' in f) ta.value = f.note;
+    write(id, { ...f, status: 'open', answeredAt: new Date().toISOString() });
+  };
+  // A decision already made is not changed without asking: Claude may have built on it.
+  const ask = el('div', 'ask'), asks = el('span'), yes = el('button', 'save', 'Change it'), no = el('button', 'tool', 'Keep as it was');
+  ask.hidden = true; ask.setAttribute('role', 'alert'); ask.append(asks, yes, no);
+  save.addEventListener('click', () => {
+    const d = rows.get(id), st = statusOf(d); if (!pending(id, d)) return;
+    if (st !== 'answered' && st !== 'done') return decide();
+    const on = day(d.answeredAt), what = d.answer ? '“' + d.answer + '”' : savedLines(d) ? 'an order' : 'a note';
+    asks.textContent = (st === 'done' ? 'Claude has already acted on this. Changing it opens the card again. ' : '') + 'You decided ' + what + (on ? ' on ' + on : '') + '. Change your mind?';
+    ask.hidden = false; yes.focus();
+  });
+  yes.addEventListener('click', decide);
+  no.addEventListener('click', () => { ask.hidden = true; delete state.drafts[id]; delete state.picks[id]; delete state.orders[id]; ta.value = rows.get(id)?.note || ''; draw(); });
+  note.append(ta, save);
+  // The one line a card shrinks to once decided: what was decided, and an Undo of its own.
+  const slip = el('div', 'slip'), slipSays = el('span'), slipUndo = el('button', 'tool', 'Undo');
+  slipUndo.addEventListener('click', () => { const b = cards.get(id)?.back; if (b) write(id, b, true); });
+  slip.append(slipSays, slipUndo);
+  card.append(top, h, p, fig, opts, order, note, ask, reply, slip);
+  const group = el('div', 'group');
+  list.append(group, card);
+  const c = { card, group, state: state_, when, h, p, opts, order, ta, save, ask, reply, fig, slipSays, slipUndo, back: null, going: '', made: '', ordered: '', btns: [] };
+  cards.set(id, c);
+  return c;
+}
+
+const HOLD = 700;       // how long a decided card keeps its size, in its decided look, before it shrinks to one line (milliseconds)
+const SLIP = 4000;      // how long that line stays, with its Undo, before it closes
+const GONE = 320;       // how long the shrinking and the closing take (the style sheet says .32s too)
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), pointer = matchMedia('(hover: hover) and (pointer: fine)');
+function stay(c) { clearTimeout(c.leaving); c.leaving = null; c.going = ''; c.card.style.cssText = ''; }
+// Moves or takes away something above what is on screen, without the browser's own correction on top of ours.
+function unanchored(change) {
+  const root = document.documentElement; root.style.overflowAnchor = 'none';
+  change();
+  requestAnimationFrame(() => { root.style.overflowAnchor = ''; });
+}
+// Takes a line away above the screen and keeps what is on screen where it was: the first card that reaches into view stays put.
+function keepPlace(change, not) {
+  let mark = null, was = Infinity;
+  for (const o of cards.values()) { if (o === not || o.card.hidden) continue; const r = o.card.getBoundingClientRect(); if (r.bottom > 0 && r.top < was) { mark = o.card; was = r.top; } }
+  unanchored(() => { change(); if (mark && !mark.hidden) { const now = mark.getBoundingClientRect().top; if (now !== was) scrollBy(0, now - was); } });
+}
+function leave(id, c) {
+  const wait = (step) => { c.leaving = setTimeout(step, 1000); };
+  // 1. The card shrinks to one line where it stood.
+  const shrink = () => {
+    // Not while the note is being written or something on the card waits for Decide.
+    if (document.activeElement === c.ta || id in state.drafts || id in state.picks || id in state.orders || !c.ask.hidden) return wait(shrink);
+    const box = c.card.getBoundingClientRect(), under = document.querySelector('.bar').offsetHeight + 10;
+    c.going = 'slipped'; c.card.classList.add('slipped');
+    if (box.top < under) {
+      // Its top is off the screen (Decide is at the bottom of a long card): go to the line, so that it and the next card are in view.
+      unanchored(() => scrollTo(0, Math.max(0, scrollY + c.card.getBoundingClientRect().top - under)));
+    } else if (!calm.matches) {
+      const short = c.card.offsetHeight, st = c.card.style;
+      st.overflow = 'hidden'; st.height = box.height + 'px'; c.card.offsetHeight; st.height = short + 'px';
+    }
+    c.leaving = setTimeout(() => { c.card.style.cssText = ''; c.leaving = setTimeout(close, SLIP); }, GONE);
+  };
+  // 2. The line closes. Above the screen, or behind the tabs, it is simply taken away.
+  const close = () => {
+    // Not while its Undo has the keyboard's focus or a real pointer rests on it.
+    if (c.card.matches(':has(:focus-visible)') || (pointer.matches && c.card.matches(':hover'))) return wait(close);
+    const end = () => { stay(c); c.card.hidden = true; draw(); };
+    if (c.card.getBoundingClientRect().bottom < document.querySelector('.bar').offsetHeight) return keepPlace(end, c);
+    if (calm.matches) return end();
+    const st = c.card.style, gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    st.overflow = 'hidden'; st.height = c.card.offsetHeight + 'px'; c.card.offsetHeight;
+    st.height = st.paddingTop = st.paddingBottom = st.borderTopWidth = st.borderBottomWidth = '0'; st.marginBottom = -gap + 'px'; st.opacity = '0';
+    c.leaving = setTimeout(end, GONE);
+  };
+  c.leaving = setTimeout(shrink, HOLD);
+}
+function draw() {
+  // Newest first: as proposed, or as decided (what is not decided yet comes after, as proposed).
+  // On All, what is not decided yet comes first, so the list can be worked from the top.
+  // A card that Decide has just taken out of the tab on show stays where it is in its decided look, then shrinks to one line
+  // (what was decided, and Undo), and that line closes after SLIP; Undo brings the card back at once. Changing tab ends all of it.
+  const sameTab = state.drawn === state.show; state.drawn = state.show;
+  const vis = (d) => { const st = statusOf(d); return state.show === 'all' || (state.show === 'shelved' ? st === 'shelved' : st !== 'shelved' && (state.show === 'open' ? st === 'open' : st !== 'open')); };
+  if (!sameTab) for (const c of cards.values()) if (c.leaving) stay(c);
+  const when = (d, f) => Date.parse(d[f] || '') || 0, decided = (d) => (statusOf(d) === 'open' ? 0 : when(d, 'answeredAt'));
+  const rank = (d) => ({ open: 0, shelved: 2 })[statusOf(d)] ?? 1;
+  const sorted = () => [...rows.keys()].sort((a, b) => { const x = rows.get(a), y = rows.get(b);
+    return (state.show === 'all' ? rank(x) - rank(y) : 0) || (state.sort === 'decided' ? decided(y) - decided(x) : 0) || when(y, 'proposedAt') - when(x, 'proposedAt') || (x.order || 0) - (y.order || 0); });
+  // A card never moves under a tap or a Decide: the order is made anew only when the tab or the sorting is changed, or a card comes or goes.
+  const held = !state.resort && state.order && state.order.length === rows.size && state.order.every(id => rows.has(id));
+  const ids = held ? state.order : sorted();
+  state.order = ids; state.resort = false;
+  document.getElementById('sort').textContent = state.sort === 'decided' ? 'Sorted: as decided' : 'Sorted: as proposed';
+  const count = { open: 0, answered: 0, done: 0, shelved: 0 };
+  let lastGroup = null;
+  for (const id of ids) {
+    const d = rows.get(id), c = cards.get(id) || make(id), st = statusOf(d);
+    count[st]++;
+    list.append(c.group, c.card);                  // keeps the order; a focused field stays where it is unless it moved
+
+    if (st === 'done') { delete state.picks[id]; delete state.orders[id]; }
+    c.state.textContent = says[st];
+    const on = st === 'answered' || st === 'done' ? day(d.answeredAt) : '', at = day(d.proposedAt);
+    c.when.textContent = on ? 'Decided ' + on : at ? 'Proposed ' + at : ''; c.when.hidden = !c.when.textContent;
+    c.h.textContent = d.title || '';
+    c.p.textContent = d.context || '';
+    FIG[id]?.live?.(c.fig, d, id);
+    // The choices are built once and only marked afterwards, so a clip goes on playing when a choice is tapped.
+    c.opts.hidden = !(d.options || []).length;
+    const key = JSON.stringify([d.options, d.pick]);
+    if (c.made !== key) {
+      c.made = key; c.btns = [];
+      c.opts.replaceChildren(...(d.options || []).map(o => {
+        const cell = el('div', 'choice'), b = el('button', 'opt'), drawn = OPT[id]?.[o], name = el('span', 'name'), words = el('span', '', o);
+        name.append(words);
+        if (o === d.pick) words.append(el('span', 'badge', "Claude's pick"));
+        if (drawn) { const pic = el('div'); pic.innerHTML = drawn[0]; b.append(pic); }
+        b.append(name);
+        if (drawn) b.append(el('span', 'why', drawn[1]));
+        // A tap marks the choice; Decide saves it. Tapping the marked one takes the mark away.
+        b.addEventListener('click', () => {
+          const now = rows.get(id), next = shownAnswer(id, now) === o ? '' : o;
+          if (next === (now.answer || '')) delete state.picks[id]; else state.picks[id] = next;
+          draw();
+        });
+        cell.append(b);
+        const m = media(drawn?.[2]); if (m) cell.append(m);
+        c.btns.push([o, b]);
+        return cell;
+      }));
+    }
+    const marked = shownAnswer(id, d);
+    for (const [o, b] of c.btns) { b.setAttribute('aria-pressed', String(marked === o)); b.disabled = st === 'done'; b.parentElement.classList.toggle('picked', marked === o); }
+    // An order card: the lines as they stand, each with up and down. Built anew only when the order changes.
+    c.order.hidden = !isOrder(d);
+    if (isOrder(d)) {
+      const now = shownLines(id, d), okey = JSON.stringify([now, d.items, d.lines, st === 'done']);
+      if (c.ordered !== okey) {
+        c.ordered = okey;
+        c.order.replaceChildren(el('div', 'aside', same(now, d.items) ? "Claude's order" : savedLines(d) && same(now, savedLines(d)) ? 'Your order' : 'Your order, not decided yet'), ...now.map((words, i) => {
+          const row = el('div', 'line'), up = el('button', 'up', '▲'), down = el('button', 'down', '▼');
+          up.setAttribute('aria-label', 'Move up: ' + words); down.setAttribute('aria-label', 'Move down: ' + words);
+          up.disabled = st === 'done' || i === 0; down.disabled = st === 'done' || i === now.length - 1;
+          const move = (to, cls) => () => {
+            const r = rows.get(id), a = [...shownLines(id, r)]; [a[i], a[to]] = [a[to], a[i]];
+            if (same(a, savedLines(r) || r.items)) delete state.orders[id]; else state.orders[id] = a;
+            draw();
+            const b = c.order.querySelectorAll('.line')[to]; (b?.querySelector(cls + ':not(:disabled)') || b?.querySelector('button:not(:disabled)'))?.focus();
+          };
+          up.addEventListener('click', move(i - 1, '.up')); down.addEventListener('click', move(i + 1, '.down'));
+          row.append(el('span', 'n', String(i + 1)), el('span', 'words', words), up, down);
+          return row;
+        }));
+      }
+    }
+    if (document.activeElement !== c.ta && !(id in state.drafts)) c.ta.value = d.note || '';
+    else if (id in state.drafts && document.activeElement !== c.ta) c.ta.value = state.drafts[id];
+    c.save.disabled = !pending(id, d); if (c.save.disabled) c.ask.hidden = true;
+    c.reply.textContent = d.reply ? 'Claude: ' + d.reply : '';
+    c.slipSays.textContent = st === 'answered' ? (d.answer ? 'Decided: ' + d.answer : savedLines(d) ? 'Decided: your order' : 'Decided with a note') : st === 'open' ? 'Back to outstanding' : says[st];
+    c.slipUndo.hidden = !(c.back && st === 'answered');
+    c.reply.hidden = !d.reply;
+    const visible = vis(d);
+    if (visible) { if (c.leaving) stay(c); c.card.hidden = false; }
+    else if (sameTab && !c.card.hidden && !c.leaving) leave(id, c);
+    else if (!c.leaving) c.card.hidden = true;
+    c.card.className = 'card ' + st + (c.going ? ' ' + c.going : '');
+    const showGroup = (visible || c.leaving) && d.group && d.group !== lastGroup;
+    c.group.textContent = d.group || '';
+    c.group.hidden = !showGroup;
+    if (visible || c.leaving) lastGroup = d.group;
+  }
+  for (const [id, c] of cards) if (!rows.has(id)) { c.card.remove(); c.group.remove(); cards.delete(id); }
+  const shown = { all: count.open + count.answered + count.done + count.shelved, open: count.open, decided: count.answered + count.done, shelved: count.shelved };
+  document.getElementById('n-all').textContent = shown.all;
+  document.getElementById('n-open').textContent = shown.open;
+  // The tab's title says how many are outstanding, live. (In the list of artifacts it is as of the last publish.)
+  document.title = document.title.replace(/ · \d+ outstanding$/, '') + ' · ' + shown.open + ' outstanding';
+  document.getElementById('n-decided').textContent = shown.decided;
+  document.getElementById('n-shelved').textContent = shown.shelved;
+  document.getElementById('list').classList.toggle('decided', state.show === 'decided');
+  if (rows.size) { msg.hidden = shown[state.show] > 0 || [...cards.values()].some(c => c.leaving); msg.textContent = state.show === 'open' ? 'Nothing is waiting for you.' : 'Nothing here yet.'; }
+}
+
+document.getElementById('sort').addEventListener('click', () => { state.sort = state.sort === 'decided' ? 'proposed' : 'decided'; state.resort = true; draw(); });
+document.getElementById('undo').addEventListener('click', () => { const u = state.undo; if (u) write(u.id, u.fields, true); });
+for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => {
+  state.show = t.dataset.show; state.resort = true;
+  for (const u of document.querySelectorAll('.tab')) u.setAttribute('aria-pressed', String(u === t));
+  draw();
+});
+
+addEventListener('claude:export', e => e.detail.setRows('#list', [...rows.values()].sort((a, b) => (a.order || 0) - (b.order || 0)).map(d => (
+  { Decision: d.title || '', Context: d.context || '', "Claude's pick": d.pick || '', Answer: d.answer || '', Note: (d.note || '') + (Array.isArray(d.lines) ? ' Order: ' + d.lines.join(', ') : ''), Status: says[statusOf(d)] }))));
+
+async function start(kept) {
+  for (const k of ['drafts', 'picks', 'orders']) if (kept && kept[k]) state[k] = kept[k];
+  window.claude?.hot?.snapshot?.(() => ({ drafts: state.drafts, picks: state.picks, orders: state.orders }));
+  const timer = setTimeout(() => { if (!rows.size) msg.textContent = 'The decisions could not be loaded. Open the page again in a moment.'; }, 10000);
+  if (location.hostname === 'localhost' && window.SAMPLE) { clearTimeout(timer); for (const d of window.SAMPLE) rows.set(d.key, d); draw(); return; }
+  db = await window.claude?.use?.('db') ?? null;
+  if (!db) { clearTimeout(timer); msg.textContent = 'The decisions cannot be read here. Open the page signed in to claude.ai.'; return; }
+  db.collection('decisions').onSnapshot(snap => {
+    clearTimeout(timer);
+    rows.clear();
+    for (const doc of snap.docs) { const d = doc.data(); rows.set(doc.id ?? d.key, d); }
+    if (!rows.size) { msg.hidden = false; msg.textContent = 'No decisions are listed yet.'; }
+    draw();
+  }, () => { clearTimeout(timer); if (!rows.size) msg.textContent = 'The decisions could not be loaded. Open the page again in a moment.'; });
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
