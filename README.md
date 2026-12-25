@@ -1,6 +1,6 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icon-dark.svg"><img src="docs/icon.svg" width="64" alt=""></picture>
 
-# decisions-page
+# Decision Cards
 
 A skill for Claude. Open decisions go on a private page, one card each, and not into a long message of questions.
 
@@ -29,17 +29,17 @@ The page does not wake Claude. You say when you have picked.
 With the [skills CLI](https://github.com/vercel-labs/skills):
 
 ```sh
-npx skills add david-helgason/decisions-page
+npx skills add david-helgason/decision-cards
 ```
 
 By hand, for Claude Code:
 
 ```sh
-git clone https://github.com/david-helgason/decisions-page
-cp -r decisions-page/skills/decisions-page ~/.claude/skills/
+git clone https://github.com/david-helgason/decision-cards
+cp -r decision-cards/skills/decision-cards ~/.claude/skills/
 ```
 
-For the Claude apps, zip the folder `skills/decisions-page` and add it as a skill in Claude's settings.
+For the Claude apps, zip the folder `skills/decision-cards` and add it as a skill in Claude's settings.
 
 ## Use
 
@@ -51,7 +51,7 @@ Claude makes the page when three or more decisions are open at once, or when a c
 ## A look without publishing
 
 ```sh
-node skills/decisions-page/look.mjs
+node skills/decision-cards/look.mjs
 ```
 
 serves the template on http://localhost:8770 with a sample card in every state and of every kind. Nothing is published and no database is touched.

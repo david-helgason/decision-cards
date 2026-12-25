@@ -1,9 +1,9 @@
 ---
-name: decisions-page
-description: Put open decisions in front of the user as a private claude.ai artifact, one card per decision with a drawn panel per choice, instead of a long message of questions. Use when three or more decisions are open at once, when a choice is easier to see than to read (a design, a layout, wording, an order), at the start of work in a project that has no decisions page yet, or when the user says "decisions page", "put it on the page", "I made the picks" or "read the decisions". Covers making the page for a project, adding cards, reading picks, replying and marking done.
+name: decision-cards
+description: Put open decisions in front of the user as a private claude.ai artifact, one card per decision with a drawn panel per choice, instead of a long message of questions. Use when three or more decisions are open at once, when a choice is easier to see than to read (a design, a layout, wording, an order), at the start of work in a project that has no decisions page yet, or when the user says "decision cards", "decisions page", "put it on the page", "I made the picks" or "read the decisions". Covers making the page for a project, adding cards, reading picks, replying and marking done.
 ---
 
-# Decisions page
+# Decision Cards
 
 A private page on claude.ai where the user answers decisions from any device: tap a choice, add a note, Decide. Each decision is a card: title, two or three sentences of context, a drawing per choice, a note field. Picks are saved in the artifact's database. Claude reads them when told, acts, replies on the card and marks it done.
 
