@@ -2,11 +2,9 @@
 
 # Decision Cards
 
-A skill for Claude. Open decisions go on a private page, one card each, instead of into a long message.
+A skill for Claude. Open decisions go on a private page, one card each, and not into a long message of questions. Make decisions from any device, tell Claude in any thread, and it acts on them.
 
 ![A decisions page at phone width: a card with a question, a picture of how things are today, and two choices, each with a small drawing, a name and one line on what you get. One choice is marked as Claude's pick and carries a sound clip. Below them, a note field and a Decide button.](docs/decisions-page.png)
-
-Tap a choice on any device and press Decide. Tell Claude you have picked, and it acts on your picks.
 
 ## Install
 
