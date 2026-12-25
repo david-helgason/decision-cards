@@ -1,0 +1,12 @@
+{
+  "name": "david-helgason",
+  "description": "Claude plugins by David Helgason",
+  "owner": { "name": "David Helgason" },
+  "plugins": [
+    {
+      "name": "decision-cards",
+      "source": "./",
+      "description": "Open decisions go on a private claude.ai page, one card each with a drawing per choice."
+    }
+  ]
+}

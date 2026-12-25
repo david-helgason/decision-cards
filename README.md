@@ -1,10 +1,10 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icon-dark.svg"><img src="docs/icon.svg" width="64" alt=""></picture>
+![The Decision Cards icon, a signpost](docs/icon.svg)
 
 # Decision Cards
 
 A skill for Claude. Open decisions go on a private page, one card each, and not into a long message of questions.
 
-<img src="docs/decisions-page.png" width="390" alt="A decisions page at phone width: a card with a question, a picture of how things are today, and two choices, each with a small drawing, a name and one line on what you get. One choice is marked as Claude's pick and carries a sound clip. Below them, a note field and a Decide button.">
+![A decisions page at phone width: a card with a question, a picture of how things are today, and two choices, each with a small drawing, a name and one line on what you get. One choice is marked as Claude's pick and carries a sound clip. Below them, a note field and a Decide button.](docs/decisions-page.png)
 
 You answer from any device: tap a choice, add a note if you like, Decide. When you say you have picked, Claude reads the picks, acts on them, replies on each card and marks it done.
 
@@ -24,7 +24,21 @@ The page does not wake Claude. You say when you have picked.
 - A Claude session with the claude.ai artifact tools and their database, for example Claude Code signed in with a claude.ai account. Whether you have them depends on your plan and organization. Without them the skill has no page to publish, and says so.
 - Node 18 or later for the two helper scripts. The skill works without them, less comfortably.
 
+## What it runs and sends
+
+- **Your cards go to claude.ai.** The page is an artifact in your own account, private to you until you share it. Its cards, your answers and notes, and any clips or pictures put on a card are stored there.
+- **It makes a page by itself.** In the first working session in a project that has no page, Claude makes an empty one and tells you. If your Claude keeps a memory, it saves the page's link there.
+- **Two helper scripts run on your machine,** with Node and no packages. `count.mjs` reads a saved list of cards and prints counts. `look.mjs` serves a page to your own browser on localhost. Neither contacts another server.
+- **The page asks Google Fonts for its typeface** when a browser opens it. Without it, the page uses a system font.
+- There is no other server, no tracking, no hooks, and nothing asks for a password or key.
+
 ## Install
+
+As a plugin, in Claude Code 2.1.275 or later:
+
+```
+/plugin install decision-cards --marketplace david-helgason/decision-cards
+```
 
 With the [skills CLI](https://github.com/vercel-labs/skills):
 
@@ -60,6 +74,8 @@ serves the template on http://localhost:8770 with a sample card in every state a
 
 | File | |
 |---|---|
+| `.claude-plugin/plugin.json` | Makes this repository a Claude plugin |
+| `.claude-plugin/marketplace.json` | Lets Claude Code install it from this repository |
 | `SKILL.md` | What Claude follows: making a page, writing cards and drawings, reading picks, replying, marking done |
 | `template.html` | The page. Holds nothing of any one project |
 | `count.mjs` | Counts outstanding cards from a saved listing and prints the title to publish with |
