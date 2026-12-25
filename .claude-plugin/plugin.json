@@ -1,7 +1,7 @@
 {
   "name": "decision-cards",
   "displayName": "Decision Cards",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Open decisions go into an artifact, one card each, and not into a long message of questions. Make decisions from any device, tell Claude in any thread, and it acts on them.",
   "author": {
     "name": "David Helgason",

@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PROJECT decisions</title>
 <meta name="claude:search" content="A running list of open decisions for a software project. Each decision is a card with a short context, a recommended choice, buttons to answer and a note field. Answers are saved so the assistant can read them and act. A decision log, review queue or approval list.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
 <style>
 :root {
   /* Layout: one column of cards, 720px at most, a sticky bar of three filters with counts on top; each card is a picture of the mechanism and a drawn panel per choice. */
@@ -19,8 +17,8 @@
   --accent-fill: #f4ddea;
   --done: #2b7550;
   --done-fill: #dcebe0;
-  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
-  --body: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+  --display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -177,7 +175,7 @@ let db = null;
 
 // ---- Pictures: drawn here, keyed by the decision and by the choice's words. Nothing in them comes from saved data.
 const A = 'var(--accent)', G = 'var(--done)', S = 'var(--soft)', F = 'var(--accent-fill)';
-const svg = (h, body, label) => `<svg viewBox="0 0 300 ${h}" role="img" aria-label="${label}" font-family="IBM Plex Sans, sans-serif">${body}</svg>`;
+const svg = (h, body, label) => `<svg viewBox="0 0 300 ${h}" role="img" aria-label="${label}" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">${body}</svg>`;
 const t = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${o.size || 11}" text-anchor="${o.at || 'start'}" fill="${o.fill || 'currentColor'}" font-weight="${o.bold ? 600 : 400}"${o.strike ? ' text-decoration="line-through"' : ''}>${s}</text>`;
 const box = (x, y, w, h, s, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx ?? 6}" fill="${o.fill || 'none'}" stroke="${o.stroke || 'currentColor'}" stroke-width="${o.sw || 1.2}"${o.dash ? ' stroke-dasharray="4 3"' : ''}/>` + (s ? t(x + w / 2, y + h / 2 + 4, s, { at: 'middle', fill: o.ink, bold: o.bold }) : '');
 function arrow(x1, y1, x2, y2, o = {}) {

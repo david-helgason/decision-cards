@@ -28,6 +28,6 @@ Say "give me decision cards for these", then "I made the picks". Claude also mak
 
 ## Privacy
 
-Cards and answers are stored on claude.ai, in an artifact only you can see until you share it. The page loads its font from Google. No tracking.
+Cards and answers are stored on claude.ai, in an artifact only you can see until you share it. No tracking.
 
 [MIT](LICENSE)
