@@ -6,7 +6,7 @@
     {
       "name": "decision-cards",
       "source": "./",
-      "description": "Open decisions go on a private claude.ai page, one card each with a drawing per choice."
+      "description": "Open decisions go into an artifact, one card each with a drawing per choice."
     }
   ]
 }
