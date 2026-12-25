@@ -135,6 +135,8 @@ textarea { flex: 1; font: 15px/1.4 var(--body); color: var(--ink); background: v
 .save:not(:disabled) { color: var(--card); background: var(--accent); border-color: var(--accent); }
 .save:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
 .reply { font-size: 14px; color: var(--done); }
+.fail { font-size: 14px; color: var(--accent); }
+.fail[hidden] { display: none; }
 /* Asked before a decision already made is changed. */
 .ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--accent-fill); border-radius: 8px; padding: 10px; font-size: 14px; }
 .ask[hidden] { display: none; }
@@ -167,8 +169,12 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 <script type="module">
 const list = document.getElementById('list'), msg = document.getElementById('msg');
 // Nothing is decided by a tap: a tapped choice (picks), a note being written (drafts) and a changed order (orders) wait here until Decide.
-const state = { show: 'open', sort: 'proposed', undo: null, drafts: {}, picks: {}, orders: {} };
-const rows = new Map();      // id -> the decision as last read
+const state = { show: 'open', sort: 'proposed', undo: null, drafts: Object.create(null), picks: Object.create(null), orders: Object.create(null) };
+// (Without a prototype, and looked up with own(): a card may be called `constructor`.)
+const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined);
+const rows = new Map();      // id -> the decision as shown: as last read, with what is still being saved on top
+const base = new Map();      // id -> the decision as last read
+const saving = new Map();    // id -> the change on its way to the database
 const cards = new Map();     // id -> its elements
 let db = null;
 
@@ -217,6 +223,7 @@ function graph(lines, says, o = {}) {
   return svg(108, body + (o.more || ''), says);
 }
 const RED = '#d9534f', GRN = '#3f9b5c', BLU = '#4a7fd6';      // for the lines of a graph
+// Small pictures for this project.
 const FIG = {
   // 'a-key': { svg: svg(110, box(20, 14, 80, 30, 'Before') + arrow(104, 29, 196, 29) + box(200, 14, 80, 30, 'After'), 'What the drawing shows'), says: 'One sentence under it.' },
   // 'b-key': { svg: …, says: '…', more: ['See it', () => openPop('Popup title', { 'New': NEW_HTML, 'Today': OLD_HTML })] },
@@ -227,6 +234,18 @@ const OPT = {
 
 // A look on localhost (look.mjs beside the skill): the sample's own drawings.
 if (location.hostname === 'localhost' && window.SAMPLE_DRAW) { const s = window.SAMPLE_DRAW({ svg, t, box, arrow, tick, cross, pair, graph, A, G, S, F }); Object.assign(FIG, s.FIG || {}); Object.assign(OPT, s.OPT || {}); }
+
+// A card as the page can use it, whatever its document holds: one that is malformed must not take the others with it.
+const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : ''), strs = (v) => (Array.isArray(v) && v.every(x => typeof x === 'string') ? v : []);
+function tidy(d) {
+  const c = { ...(d && typeof d === 'object' && !Array.isArray(d) ? d : {}) };
+  for (const k of ['title', 'context', 'pick', 'answer', 'note', 'reply', 'status', 'group', 'proposedAt', 'answeredAt']) c[k] = str(c[k]);
+  for (const k of ['options', 'items', 'lines']) c[k] = strs(c[k]);
+  const seen = new Set(), word = (o) => o.trim().replace(/\s+/g, ' ');     // (two choices that read the same are one)
+  c.options = c.options.filter(o => !seen.has(word(o)) && seen.add(word(o))); c.note = c.note.trim();
+  c.order = Number(str(c.order)) || 0;
+  return c;
+}
 
 // ---- Popups: the thing itself, to look at before deciding.
 const pop = document.getElementById('pop');
@@ -241,14 +260,19 @@ function openPop(title, views) {
   show(names[0]);
   pop.showModal ? pop.showModal() : pop.setAttribute('open', '');
 }
+const fill = (e, nodes) => { e.replaceChildren(); for (const n of nodes) e.append(n); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function statusOf(d) { return d.status === 'shelved' ? 'shelved' : d.status === 'done' ? 'done' : (d.answer || d.note || (Array.isArray(d.lines) && d.lines.length)) ? 'answered' : 'open'; }
+// (A saved order counts only while its lines are the card's: once the card has others, it is to be ordered anew. count.mjs has the same rule.)
+function statusOf(d) { return d.status === 'shelved' ? 'shelved' : d.status === 'done' ? 'done' : (d.answer || d.note || fits(d)) ? 'answered' : 'open'; }
 // What the card shows before Decide: the tapped choice or the saved one; the order as moved, as saved, or as proposed (items).
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const isOrder = (d) => Array.isArray(d.items) && d.items.length > 0;
 const savedLines = (d) => (Array.isArray(d.lines) && d.lines.length ? d.lines : null);
 const shownAnswer = (id, d) => (id in state.picks ? state.picks[id] : d.answer || '');
-const shownLines = (id, d) => state.orders[id] || savedLines(d) || d.items || [];
+// (A saved order whose lines are no longer the card's is history: the lines as they are now are shown, to be ordered anew.)
+const permutes = (a, b) => same([...a].sort(), [...b].sort());
+const fits = (d) => { const l = savedLines(d); return l && isOrder(d) && permutes(l, d.items) ? l : null; };
+const shownLines = (id, d) => state.orders[id] || fits(d) || d.items || [];
 // What Decide would save, or null when there is nothing to decide. An open order card can be decided as proposed.
 function pending(id, d) {
   if (!d) return null;
@@ -256,10 +280,20 @@ function pending(id, d) {
   if (id in state.picks && state.picks[id] !== (d.answer || '')) f.answer = state.picks[id];
   if (id in state.drafts && state.drafts[id].trim() !== (d.note || '')) f.note = state.drafts[id].trim();
   if (isOrder(d) && d.status !== 'done') {
-    if (state.orders[id] && !same(state.orders[id], savedLines(d))) f.lines = state.orders[id];
-    else if (!savedLines(d) && d.status !== 'shelved') f.lines = [...d.items];
+    if (state.orders[id] && !same(state.orders[id], fits(d))) f.lines = state.orders[id];
+    else if (!fits(d)) f.lines = [...d.items];
   }
   return Object.keys(f).length ? f : null;
+}
+// The choices or the lines of a card can change while something on it waits for Decide: what no longer fits is let go, and said.
+function letGo(id, d, c) {
+  const pick = state.picks[id], order = state.orders[id];
+  const noPick = pick && !d.options.includes(pick), noOrder = order && !permutes(order, d.items);
+  if (!noPick && !noOrder) return;
+  if (noPick) delete state.picks[id];
+  if (noOrder) delete state.orders[id];
+  c.ask.hidden = true;
+  c.fail.textContent = 'This card has changed: look again before you decide.'; c.fail.hidden = false;
 }
 const day = (iso) => { const n = Date.parse(iso || ''); return n ? new Date(n).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
 const says = { open: 'Open', answered: 'Decided', done: 'Done', shelved: 'Shelved' };
@@ -291,63 +325,103 @@ function media(items, aside) {
 // One clip at a time: starting one stops the others.
 document.addEventListener('play', e => { for (const a of document.querySelectorAll('audio, video')) if (a !== e.target) a.pause(); }, true);
 
-async function write(id, fields, undoing = false) {
-  if (!rows.has(id)) return;
+const show = (id) => rows.set(id, { ...base.get(id), ...saving.get(id) });
+// An Undo holds only while the card still says what that Decide wrote: not after Claude, or another device, has changed it since,
+// and not before that Decide is saved.
+const canUndo = (step) => { const d = step && rows.get(step.id); return !!d && !cards.get(step.id)?.busy && same([d.options, d.items], step.about) && Object.keys(step.after).every(k => same(d[k], step.after[k])); };
+// Saves the fields. `edits` is what waited for Decide, given back if the saving fails; `undoing` is the step being undone.
+// One change of a card at a time: until it is saved, or has failed, nothing on the card can be changed (busy).
+async function write(id, fields, { edits = {}, undoing = null } = {}) {
+  const was = rows.get(id), c = cards.get(id);
+  if (!was || !c || c.busy) return;
   // One step of Undo: what the changed fields held before.
-  const was = rows.get(id), before = Object.fromEntries(Object.keys(fields).map(k => [k, was[k] ?? (k === 'lines' ? [] : '')])), own = cards.get(id);
-  state.undo = undoing ? null : { id, fields: before };
-  if (own) own.back = undoing ? null : before;     // (the same step, kept with the card for the Undo on its line)
-  document.getElementById('undo').disabled = !state.undo;
-  // Shown at once; the database's own word follows. On a look on localhost there is no database.
-  rows.set(id, { ...was, ...fields }); draw();
-  if (!db) return;
-  try { await db.doc('decisions/' + id).update(fields); }
-  catch (e) { rows.set(id, was); state.undo = null; if (own) own.back = null; document.getElementById('undo').disabled = true; draw(); msg.hidden = false; msg.textContent = 'That could not be saved. Check the connection and decide again.'; }
+  const step = undoing ? null : { id, before: Object.fromEntries(Object.keys(fields).map(k => [k, was[k]])), after: fields, about: [was.options, was.items] };
+  state.undo = c.back = step;     // (kept with the card too, for the Undo on its line)
+  c.fail.hidden = true;
+  // On a look on localhost there is no database.
+  if (!db) { base.set(id, { ...base.get(id), ...fields }); show(id); draw(); return; }
+  // Shown at once; the database's own word follows (read, below).
+  c.busy = true; saving.set(id, fields); show(id); draw();
+  let saved = true;
+  try { await db.doc('decisions/' + id).update(fields); } catch { saved = false; }
+  // (Gone from `saving` when the database has already been read since: then what was read stands.)
+  if (saved && saving.has(id) && base.has(id)) base.set(id, { ...base.get(id), ...fields });
+  saving.delete(id); c.busy = false;
+  if (!base.has(id)) return;     // (the card is gone)
+  show(id);
+  if (!saved) {
+    // Only this change is taken back: what has been read since stays. What was typed, tapped or moved waits for Decide again.
+    if (undoing) { state.undo ??= undoing; c.back ??= undoing; }
+    else { if (state.undo === step) state.undo = null; if (c.back === step) c.back = null; }
+    for (const k of Object.keys(edits)) if (!(id in state[k])) state[k][id] = edits[k];
+    c.fail.textContent = undoing ? 'That could not be undone. Check the connection and try again.' : 'That could not be saved. Check the connection and decide again.';
+    c.fail.hidden = false;
+  }
+  draw();
+}
+// What the database says now. Until a change of ours is confirmed, what it changed is not taken for what is stored.
+function read(docs) {
+  const old = new Map(base); base.clear();
+  for (const doc of docs) {
+    const id = doc.id, d = tidy(doc.data()), ours = saving.get(id);
+    if (ours && doc.metadata?.hasPendingWrites && old.has(id)) for (const k of Object.keys(ours)) d[k] = old.get(id)[k];
+    else saving.delete(id);
+    base.set(id, d);
+  }
+  rows.clear();
+  for (const id of base.keys()) show(id);
+  state.read = true;
 }
 
+// What the question before a change is about: when any of it changes, the question is withdrawn.
+const asked = (id, d) => JSON.stringify([d.status, d.answer, d.note, d.lines, d.answeredAt, d.title, d.context, d.options, d.items, pending(id, d)]);
 function make(id) {
   const card = el('section', 'card'), top = el('div', 'top'), state_ = el('span', 'state'), when = el('span', 'when'), h = el('h2'), p = el('p'), opts = el('div', 'opts'), order = el('div', 'lines'), fig = el('figure', 'fig');
   top.append(state_, when);
-  const f = FIG[id];
+  const f = own(FIG, id);
   if (f?.svg) { fig.innerHTML = f.svg; fig.append(el('figcaption', '', f.says)); }
   if (f?.more) { const b = el('button', 'more', f.more[0]); b.addEventListener('click', f.more[1]); fig.append(b); }
   if (f?.media) fig.append(media(f.media, f.aside ?? 'Not a choice'));
   if (!f) fig.hidden = true;
   // The note line and Decide: nothing is saved before Decide, which takes the tapped choice, the note and the order together.
-  const note = el('div', 'note'), ta = el('textarea'), save = el('button', 'save', 'Decide'), reply = el('div', 'reply');
+  const note = el('div', 'note'), ta = el('textarea'), save = el('button', 'save', 'Decide'), reply = el('div', 'reply'), fail = el('div', 'fail');
+  fail.hidden = true; fail.setAttribute('role', 'alert');
   ta.id = 'note-' + id; ta.rows = 1; ta.placeholder = 'Note for Claude'; ta.setAttribute('aria-label', 'Note for Claude');
   save.disabled = true;
   ta.addEventListener('input', () => {
     if (ta.value.trim() === (rows.get(id)?.note || '')) delete state.drafts[id]; else state.drafts[id] = ta.value;
-    save.disabled = !pending(id, rows.get(id));
+    save.disabled = c.busy || !pending(id, rows.get(id)); ask.hidden = true;
   });
   const decide = () => {
-    const f = pending(id, rows.get(id)); ask.hidden = true; if (!f) return;
-    delete state.drafts[id]; delete state.picks[id]; delete state.orders[id];
+    const f = pending(id, rows.get(id)); ask.hidden = true; if (!f || c.busy) return;
+    const edits = {};
+    for (const k of ['drafts', 'picks', 'orders']) if (id in state[k]) { edits[k] = state[k][id]; delete state[k][id]; }
     if ('note' in f) ta.value = f.note;
-    write(id, { ...f, status: 'open', answeredAt: new Date().toISOString() });
+    write(id, { ...f, status: 'open', answeredAt: new Date().toISOString() }, { edits });
   };
-  // A decision already made is not changed without asking: Claude may have built on it.
+  // A decision already made is not changed without asking: Claude may have built on it. Nor is one that was set aside brought back.
   const ask = el('div', 'ask'), asks = el('span'), yes = el('button', 'save', 'Change it'), no = el('button', 'tool', 'Keep as it was');
   ask.hidden = true; ask.setAttribute('role', 'alert'); ask.append(asks, yes, no);
   save.addEventListener('click', () => {
     const d = rows.get(id), st = statusOf(d); if (!pending(id, d)) return;
-    if (st !== 'answered' && st !== 'done') return decide();
-    const on = day(d.answeredAt), what = d.answer ? '“' + d.answer + '”' : savedLines(d) ? 'an order' : 'a note';
-    asks.textContent = (st === 'done' ? 'Claude has already acted on this. Changing it opens the card again. ' : '') + 'You decided ' + what + (on ? ' on ' + on : '') + '. Change your mind?';
-    ask.hidden = false; yes.focus();
+    if (st === 'open') return decide();
+    const on = day(d.answeredAt), what = d.answer ? '“' + d.answer + '”' : fits(d) ? 'an order' : 'a note';
+    const made = d.answer || d.note || fits(d) ? 'You decided ' + what + (on ? ' on ' + on : '') + '. ' : '', aside = st === 'shelved';
+    asks.textContent = (st === 'done' ? 'Claude has already acted on this. Changing it opens the card again. ' : aside ? 'This was set aside. ' : '') + made + (aside ? 'Bring it back and decide it now?' : 'Change your mind?');
+    yes.textContent = aside ? 'Decide it' : 'Change it'; no.textContent = aside ? 'Leave it' : 'Keep as it was';
+    c.asked = asked(id, d); ask.hidden = false; yes.focus();
   });
-  yes.addEventListener('click', decide);
+  yes.addEventListener('click', () => { if (c.asked === asked(id, rows.get(id))) decide(); else ask.hidden = true; });
   no.addEventListener('click', () => { ask.hidden = true; delete state.drafts[id]; delete state.picks[id]; delete state.orders[id]; ta.value = rows.get(id)?.note || ''; draw(); });
   note.append(ta, save);
   // The one line a card shrinks to once decided: what was decided, and an Undo of its own.
   const slip = el('div', 'slip'), slipSays = el('span'), slipUndo = el('button', 'tool', 'Undo');
-  slipUndo.addEventListener('click', () => { const b = cards.get(id)?.back; if (b) write(id, b, true); });
+  slipUndo.addEventListener('click', () => { const b = cards.get(id)?.back; if (canUndo(b)) write(id, b.before, { undoing: b }); });
   slip.append(slipSays, slipUndo);
-  card.append(top, h, p, fig, opts, order, note, ask, reply, slip);
+  card.append(top, h, p, fig, opts, order, note, ask, fail, reply, slip);
   const group = el('div', 'group');
   list.append(group, card);
-  const c = { card, group, state: state_, when, h, p, opts, order, ta, save, ask, reply, fig, slipSays, slipUndo, back: null, going: '', made: '', ordered: '', btns: [] };
+  const c = { card, group, state: state_, when, h, p, opts, order, ta, save, ask, fail, reply, fig, slipSays, slipUndo, back: null, busy: false, asked: '', going: '', made: '', ordered: '', btns: [] };
   cards.set(id, c);
   return c;
 }
@@ -419,25 +493,31 @@ function draw() {
   document.getElementById('sort').textContent = state.sort === 'decided' ? 'Sorted: as decided' : 'Sorted: as proposed';
   const count = { open: 0, answered: 0, done: 0, shelved: 0 };
   let lastGroup = null;
+  for (const [id, c] of cards) if (!rows.has(id)) { c.card.remove(); c.group.remove(); cards.delete(id); }
+  // Only what is out of its place is moved: moving a card takes the focus from its note and stops its clip.
+  let next = list.firstElementChild;
+  const focus = document.activeElement;
+  const place = (e) => { if (e === next) next = e.nextElementSibling; else list.insertBefore(e, next); };
   for (const id of ids) {
     const d = rows.get(id), c = cards.get(id) || make(id), st = statusOf(d);
     count[st]++;
-    list.append(c.group, c.card);                  // keeps the order; a focused field stays where it is unless it moved
-
+    place(c.group); place(c.card);
     if (st === 'done') { delete state.picks[id]; delete state.orders[id]; }
+    letGo(id, d, c);
+    if (!c.ask.hidden && c.asked !== asked(id, d)) c.ask.hidden = true;
     c.state.textContent = says[st];
     const on = st === 'answered' || st === 'done' ? day(d.answeredAt) : '', at = day(d.proposedAt);
     c.when.textContent = on ? 'Decided ' + on : at ? 'Proposed ' + at : ''; c.when.hidden = !c.when.textContent;
     c.h.textContent = d.title || '';
     c.p.textContent = d.context || '';
-    FIG[id]?.live?.(c.fig, d, id);
+    own(FIG, id)?.live?.(c.fig, d, id);
     // The choices are built once and only marked afterwards, so a clip goes on playing when a choice is tapped.
     c.opts.hidden = !(d.options || []).length;
     const key = JSON.stringify([d.options, d.pick]);
     if (c.made !== key) {
       c.made = key; c.btns = [];
-      c.opts.replaceChildren(...(d.options || []).map(o => {
-        const cell = el('div', 'choice'), b = el('button', 'opt'), drawn = OPT[id]?.[o], name = el('span', 'name'), words = el('span', '', o);
+      fill(c.opts, d.options.map(o => {
+        const cell = el('div', 'choice'), b = el('button', 'opt'), drawn = own(own(OPT, id), o), name = el('span', 'name'), words = el('span', '', o);
         name.append(words);
         if (o === d.pick) words.append(el('span', 'badge', "Claude's pick"));
         if (drawn) { const pic = el('div'); pic.innerHTML = drawn[0]; b.append(pic); }
@@ -456,35 +536,36 @@ function draw() {
       }));
     }
     const marked = shownAnswer(id, d);
-    for (const [o, b] of c.btns) { b.setAttribute('aria-pressed', String(marked === o)); b.disabled = st === 'done'; b.parentElement.classList.toggle('picked', marked === o); }
+    for (const [o, b] of c.btns) { b.setAttribute('aria-pressed', String(marked === o)); b.disabled = st === 'done' || c.busy; b.parentElement.classList.toggle('picked', marked === o); }
     // An order card: the lines as they stand, each with up and down. Built anew only when the order changes.
     c.order.hidden = !isOrder(d);
     if (isOrder(d)) {
-      const now = shownLines(id, d), okey = JSON.stringify([now, d.items, d.lines, st === 'done']);
+      const now = shownLines(id, d), okey = JSON.stringify([now, d.items, d.lines, st === 'done' || c.busy]);
       if (c.ordered !== okey) {
         c.ordered = okey;
-        c.order.replaceChildren(el('div', 'aside', same(now, d.items) ? "Claude's order" : savedLines(d) && same(now, savedLines(d)) ? 'Your order' : 'Your order, not decided yet'), ...now.map((words, i) => {
+        fill(c.order, [el('div', 'aside', same(now, d.items) ? "Claude's order" : same(now, fits(d)) ? 'Your order' : 'Your order, not decided yet')].concat(now.map((words, i) => {
           const row = el('div', 'line'), up = el('button', 'up', '▲'), down = el('button', 'down', '▼');
           up.setAttribute('aria-label', 'Move up: ' + words); down.setAttribute('aria-label', 'Move down: ' + words);
-          up.disabled = st === 'done' || i === 0; down.disabled = st === 'done' || i === now.length - 1;
+          up.disabled = st === 'done' || c.busy || i === 0; down.disabled = st === 'done' || c.busy || i === now.length - 1;
           const move = (to, cls) => () => {
             const r = rows.get(id), a = [...shownLines(id, r)]; [a[i], a[to]] = [a[to], a[i]];
-            if (same(a, savedLines(r) || r.items)) delete state.orders[id]; else state.orders[id] = a;
+            if (same(a, fits(r) || r.items)) delete state.orders[id]; else state.orders[id] = a;
             draw();
             const b = c.order.querySelectorAll('.line')[to]; (b?.querySelector(cls + ':not(:disabled)') || b?.querySelector('button:not(:disabled)'))?.focus();
           };
           up.addEventListener('click', move(i - 1, '.up')); down.addEventListener('click', move(i + 1, '.down'));
           row.append(el('span', 'n', String(i + 1)), el('span', 'words', words), up, down);
           return row;
-        }));
+        })));
       }
     }
     if (document.activeElement !== c.ta && !(id in state.drafts)) c.ta.value = d.note || '';
     else if (id in state.drafts && document.activeElement !== c.ta) c.ta.value = state.drafts[id];
-    c.save.disabled = !pending(id, d); if (c.save.disabled) c.ask.hidden = true;
+    c.ta.readOnly = c.busy;
+    c.save.textContent = c.busy ? 'Saving…' : 'Decide'; c.save.disabled = c.busy || !pending(id, d); if (c.save.disabled) c.ask.hidden = true;
     c.reply.textContent = d.reply ? 'Claude: ' + d.reply : '';
-    c.slipSays.textContent = st === 'answered' ? (d.answer ? 'Decided: ' + d.answer : savedLines(d) ? 'Decided: your order' : 'Decided with a note') : st === 'open' ? 'Back to outstanding' : says[st];
-    c.slipUndo.hidden = !(c.back && st === 'answered');
+    c.slipSays.textContent = st === 'answered' ? (d.answer ? 'Decided: ' + d.answer : fits(d) ? 'Decided: your order' : 'Decided with a note') : st === 'open' ? 'Back to outstanding' : says[st];
+    c.slipUndo.hidden = !(st === 'answered' && canUndo(c.back));
     c.reply.hidden = !d.reply;
     const visible = vis(d);
     if (visible) { if (c.leaving) stay(c); c.card.hidden = false; }
@@ -496,7 +577,8 @@ function draw() {
     c.group.hidden = !showGroup;
     if (visible || c.leaving) lastGroup = d.group;
   }
-  for (const [id, c] of cards) if (!rows.has(id)) { c.card.remove(); c.group.remove(); cards.delete(id); }
+  if (focus !== document.activeElement && focus?.isConnected) focus.focus({ preventScroll: true });
+  document.getElementById('undo').disabled = !canUndo(state.undo);
   const shown = { all: count.open + count.answered + count.done + count.shelved, open: count.open, decided: count.answered + count.done, shelved: count.shelved };
   document.getElementById('n-all').textContent = shown.all;
   document.getElementById('n-open').textContent = shown.open;
@@ -505,11 +587,12 @@ function draw() {
   document.getElementById('n-decided').textContent = shown.decided;
   document.getElementById('n-shelved').textContent = shown.shelved;
   document.getElementById('list').classList.toggle('decided', state.show === 'decided');
+  if (!rows.size && state.read) { msg.hidden = false; msg.textContent = 'No decisions are listed yet.'; }
   if (rows.size) { msg.hidden = shown[state.show] > 0 || [...cards.values()].some(c => c.leaving); msg.textContent = state.show === 'open' ? 'Nothing is waiting for you.' : 'Nothing here yet.'; }
 }
 
 document.getElementById('sort').addEventListener('click', () => { state.sort = state.sort === 'decided' ? 'proposed' : 'decided'; state.resort = true; draw(); });
-document.getElementById('undo').addEventListener('click', () => { const u = state.undo; if (u) write(u.id, u.fields, true); });
+document.getElementById('undo').addEventListener('click', () => { const u = state.undo; if (canUndo(u)) write(u.id, u.before, { undoing: u }); });
 for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => {
   state.show = t.dataset.show; state.resort = true;
   for (const u of document.querySelectorAll('.tab')) u.setAttribute('aria-pressed', String(u === t));
@@ -517,20 +600,18 @@ for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', (
 });
 
 addEventListener('claude:export', e => e.detail.setRows('#list', [...rows.values()].sort((a, b) => (a.order || 0) - (b.order || 0)).map(d => (
-  { Decision: d.title || '', Context: d.context || '', "Claude's pick": d.pick || '', Answer: d.answer || '', Note: (d.note || '') + (Array.isArray(d.lines) ? ' Order: ' + d.lines.join(', ') : ''), Status: says[statusOf(d)] }))));
+  { Decision: d.title || '', Context: d.context || '', "Claude's pick": d.pick || '', Answer: d.answer || '', Note: (d.note || '') + (fits(d) ? ' Order: ' + d.lines.join(', ') : ''), Status: says[statusOf(d)] }))));
 
 async function start(kept) {
-  for (const k of ['drafts', 'picks', 'orders']) if (kept && kept[k]) state[k] = kept[k];
+  for (const k of ['drafts', 'picks', 'orders']) Object.assign(state[k], kept?.[k]);
   window.claude?.hot?.snapshot?.(() => ({ drafts: state.drafts, picks: state.picks, orders: state.orders }));
   const timer = setTimeout(() => { if (!rows.size) msg.textContent = 'The decisions could not be loaded. Open the page again in a moment.'; }, 10000);
-  if (location.hostname === 'localhost' && window.SAMPLE) { clearTimeout(timer); for (const d of window.SAMPLE) rows.set(d.key, d); draw(); return; }
+  if (location.hostname === 'localhost' && window.SAMPLE) { clearTimeout(timer); for (const d of window.SAMPLE) { base.set(d.key, tidy(d)); show(d.key); } state.read = true; draw(); return; }
   db = await window.claude?.use?.('db') ?? null;
   if (!db) { clearTimeout(timer); msg.textContent = 'The decisions cannot be read here. Open the page signed in to claude.ai.'; return; }
   db.collection('decisions').onSnapshot(snap => {
     clearTimeout(timer);
-    rows.clear();
-    for (const doc of snap.docs) { const d = doc.data(); rows.set(doc.id ?? d.key, d); }
-    if (!rows.size) { msg.hidden = false; msg.textContent = 'No decisions are listed yet.'; }
+    read(snap.docs);
     draw();
   }, () => { clearTimeout(timer); if (!rows.size) msg.textContent = 'The decisions could not be loaded. Open the page again in a moment.'; });
 }
