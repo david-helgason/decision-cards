@@ -2,7 +2,7 @@
 
 # Decision Cards
 
-A skill for Claude. Open decisions go on a private page, one card each, and not into a long message of questions. Make decisions from any device, tell Claude in any thread, and it acts on them.
+A skill for Claude. Open decisions go into an artifact, one card each, and not into a long message of questions. Make decisions from any device, tell Claude in any thread, and it acts on them.
 
 ![A decisions page at phone width: a card with a question, a picture of how things are today, and two choices, each with a small drawing, a name and one line on what you get. One choice is marked as Claude's pick and carries a sound clip. Below them, a note field and a Decide button.](docs/decisions-page.png)
 
@@ -24,7 +24,7 @@ It needs the claude.ai artifact tools, which depend on your plan.
 
 ## Use
 
-Say "put it on the decisions page", then "I made the picks". Claude also makes a page by itself when a project has none.
+Say "give me decision cards for these", then "I made the picks". Claude also makes an artifact by itself when a project has none.
 
 ## Privacy
 

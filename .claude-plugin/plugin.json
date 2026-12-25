@@ -2,7 +2,7 @@
   "name": "decision-cards",
   "displayName": "Decision Cards",
   "version": "1.0.0",
-  "description": "Open decisions go on a private claude.ai page, one card each with a drawing per choice, instead of into a long message of questions. Answer from any device; Claude reads the picks, acts and replies on the card.",
+  "description": "Open decisions go into an artifact, one card each, and not into a long message of questions. Make decisions from any device, tell Claude in any thread, and it acts on them.",
   "author": {
     "name": "David Helgason",
     "url": "https://foobar.vc"
