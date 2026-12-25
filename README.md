@@ -30,4 +30,6 @@ Say "give me decision cards for these", then "I made the picks". Claude also mak
 
 Cards and answers are stored on claude.ai, in an artifact only you can see until you share it. No tracking.
 
+Two small Node scripts run on your machine: one counts cards, the other previews a page locally. Neither sends anything anywhere.
+
 [MIT](LICENSE)
