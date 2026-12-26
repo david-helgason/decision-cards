@@ -24,7 +24,7 @@ It needs the claude.ai artifact tools, which depend on your plan.
 
 ## Use
 
-Say "give me decision cards for these", then "I made the picks". Claude also makes an artifact by itself when a project has none.
+Say "give me decision cards for these", then "I made the picks". Claude also makes a project's artifact by itself when the first real decision comes up.
 
 ## Privacy
 

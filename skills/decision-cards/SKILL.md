@@ -1,6 +1,6 @@
 ---
 name: decision-cards
-description: Put open decisions in front of the user as a private claude.ai artifact, one card per decision with a drawn panel per choice, instead of a long message of questions. Use when three or more decisions are open at once, when a choice is easier to see than to read (a design, a layout, wording, an order), at the start of work in a project that has no decisions page yet, or when the user says "decision cards", "decisions page", "put it on the page", "I made the picks" or "read the decisions". Covers making the page for a project, adding cards, reading picks, replying and marking done.
+description: Put open decisions in front of the user as a private claude.ai artifact, one card per decision with a drawn panel per choice, instead of a long message of questions. Use when three or more decisions are open at once, when a choice is easier to see than to read (a design, a layout, wording, an order), or when the user says "decision cards", "decisions page", "put it on the page", "I made the picks" or "read the decisions". Covers making the page for a project, adding cards, reading picks, replying and marking done.
 ---
 
 # Decision Cards
@@ -27,7 +27,7 @@ One page per project. Look for an existing one before making another: in memory 
 
 The published page is the master copy and the file is a working copy. On another machine, in a cloud session, or whenever the file is missing or older than the page's last change, read the page down first (`read_artifact`) and work from that; never publish an older file over a newer page. Clips and pictures already published stay as they are when a publish does not name them.
 
-Every project gets one. In the first session in a project that has no decisions page (none in memory, none found by title), make the page before the first decision comes up, empty and titled `<Project> decisions · 0 outstanding`, and tell the user in one line with its link. Not for a session that only answers a question or reads.
+Make it only when it is needed: when a project that has no decisions page (none in memory, none found by title) gets its first real decision (see Words), make the page with that card on it and tell the user in one line with its link. Never make an empty page, and none because work starts. A single simple question, such as a yes or no, stays in the conversation.
 
 ## A card
 
