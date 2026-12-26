@@ -1,8 +1,8 @@
 {
   "name": "decision-cards",
   "displayName": "Decision Cards",
-  "version": "1.0.3",
-  "description": "Open decisions go into an artifact, one card each, and not into a long message of questions. Make decisions from any device, tell Claude in any thread, and it acts on them.",
+  "version": "1.1.0",
+  "description": "Open decisions go into an artifact, one card each, and not into a long message of questions. Make decisions from any device and tell Claude, who acts on your go. With Vibe Notifications: a push when something is done, stuck or needs an answer.",
   "author": {
     "name": "David Helgason",
     "url": "https://foobar.vc"
@@ -10,5 +10,5 @@
   "homepage": "https://foobar.vc/apps/",
   "repository": "https://github.com/david-helgason/decision-cards",
   "license": "MIT",
-  "keywords": ["decisions", "artifacts", "planning", "design", "review"]
+  "keywords": ["decisions", "artifacts", "planning", "design", "review", "notifications"]
 }

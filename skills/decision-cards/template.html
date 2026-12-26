@@ -144,13 +144,18 @@ textarea { flex: 1; font: 15px/1.4 var(--body); color: var(--ink); background: v
 .ask .tool { background: var(--card); min-height: 42px; }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .msg { color: var(--soft); font-size: 15px; padding: 24px 0; }
+/* What is decided and Claude has not been told: stays at the foot of the screen, whatever card is in view. */
+.tell { position: sticky; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 2; display: flex; align-items: center; gap: 10px; background: var(--card); border: 1.5px solid var(--accent); border-radius: 10px; padding: 8px 8px 8px 14px; font-size: 15px; }
+.tell[hidden], .tell .save[hidden] { display: none; }
+.tell span { flex: 1; min-width: 0; }
+.tell .save { white-space: nowrap; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>PROJECT decisions</h1>
-    <p class="sub">Tap a choice, add a note if you like, then Decide. A note alone can decide too. Claude reads this list and builds from it.</p>
+    <p class="sub">Tap a choice, add a note if you like, then Decide. A note alone can decide too. When you are through, tell Claude, who reads them and asks for your go in the chat.</p>
   </header>
   <div class="bar" role="group" aria-label="Which decisions to show">
     <button class="tab" data-show="all" aria-pressed="false">All<b id="n-all">0</b></button>
@@ -164,6 +169,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   </div>
   <div id="list"></div>
   <p class="msg" id="msg">Loading the decisions…</p>
+  <div class="tell" id="tell" hidden><span id="tell-says" role="status"></span><button class="save" id="tell-go">Tell Claude</button></div>
 </main>
 <dialog id="pop"><div class="pophead"><h3 id="pop-title"></h3><span id="pop-tabs"></span><button id="pop-close">Close</button></div><div class="popbody" id="pop-body"></div></dialog>
 <script type="module">
@@ -239,7 +245,7 @@ if (location.hostname === 'localhost' && window.SAMPLE_DRAW) { const s = window.
 const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : ''), strs = (v) => (Array.isArray(v) && v.every(x => typeof x === 'string') ? v : []);
 function tidy(d) {
   const c = { ...(d && typeof d === 'object' && !Array.isArray(d) ? d : {}) };
-  for (const k of ['title', 'context', 'pick', 'answer', 'note', 'reply', 'status', 'group', 'proposedAt', 'answeredAt']) c[k] = str(c[k]);
+  for (const k of ['title', 'context', 'pick', 'answer', 'note', 'reply', 'status', 'group', 'proposedAt', 'answeredAt', 'heard']) c[k] = str(c[k]);
   for (const k of ['options', 'items', 'lines']) c[k] = strs(c[k]);
   const seen = new Set(), word = (o) => o.trim().replace(/\s+/g, ' ');     // (two choices that read the same are one)
   c.options = c.options.filter(o => !seen.has(word(o)) && seen.add(word(o))); c.note = c.note.trim();
@@ -589,6 +595,56 @@ function draw() {
   document.getElementById('list').classList.toggle('decided', state.show === 'decided');
   if (!rows.size && state.read) { msg.hidden = false; msg.textContent = 'No decisions are listed yet.'; }
   if (rows.size) { msg.hidden = shown[state.show] > 0 || [...cards.values()].some(c => c.leaving); msg.textContent = state.show === 'open' ? 'Nothing is waiting for you.' : 'Nothing here yet.'; }
+  drawTell();
+}
+
+// ---- Tell Claude: one message for all that is decided, sent when the user presses, never by a Decide. It goes as a comment on this page,
+// which wakes the chat that published or watches it. What Claude has been told is kept in the database (page/told: each card's answeredAt
+// at that time), so that every device knows; Claude writes `heard` on a card it leaves open on purpose, with the same meaning.
+const tell = document.getElementById('tell'), tellSays = document.getElementById('tell-says'), tellGo = document.getElementById('tell-go');
+let comments = null, chat = 'off', told = Object.create(null), toldRead = false, telling = false, tellFail = '', tellDone = '', tellCount = 0;
+const untold = () => [...rows.keys()].filter(id => { const d = rows.get(id); return statusOf(d) === 'answered' && d.answeredAt && !cards.get(id)?.busy && d.heard !== d.answeredAt && own(told, id) !== d.answeredAt; });
+async function askChat() {
+  if (!comments) return;
+  let now; try { now = await comments.canSendToClaude(); } catch { now = 'off'; }
+  if (now !== chat) { chat = now; drawTell(); }
+}
+function drawTell() {
+  const n = comments && toldRead ? untold().length : 0;
+  if (n !== tellCount) { tellCount = n; tellFail = ''; if (n) { tellDone = ''; askChat(); } }     // (a chat may have come or gone since)
+  const says = telling ? 'Telling Claude…' : tellFail || (n ? n + ' decided' + (chat === 'available' ? ', Claude not told yet' : '. No chat is listening here: tell Claude in the chat') : tellDone);
+  tell.hidden = !says || !(tellFail || tellDone || telling || chat === 'available' || chat === 'no_session');
+  if (tellSays.textContent !== says) tellSays.textContent = says;
+  tellGo.hidden = telling || !n || chat !== 'available';
+}
+tellGo.addEventListener('click', async () => {
+  const ids = untold(); if (!ids.length || telling) return;
+  const at = Object.fromEntries(ids.map(id => [id, rows.get(id).answeredAt]));     // (as they are now: one decided anew while this is sent is not told)
+  const named = ids.filter(id => /^[\w-]{1,60}$/.test(id)).slice(0, 30);
+  telling = true; tellFail = ''; drawTell();
+  try {
+    const anchor = await comments.anchorFor(document.querySelector('h1'));
+    await comments.sendToClaude({ anchor, text: 'I have decided ' + (ids.length === 1 ? 'a card' : ids.length + ' cards') + (named.length ? ': ' + named.join(', ') : '') + '. Read the decisions on this page.' });
+  } catch (e) {
+    telling = false;
+    if (e?.code === 'claude_unavailable') chat = 'no_session';
+    else tellFail = e?.code === 'consent_required' ? 'Not sent: this page may not write to Claude until you allow it.'
+      : e?.code === 'thread_limit' ? 'Not sent: this page has no room for more messages. Tell Claude in the chat.'
+      : 'That may not have been sent. Tell Claude in the chat.';
+    return drawTell();
+  }
+  const next = Object.create(null);
+  for (const id of rows.keys()) if (own(told, id) && statusOf(rows.get(id)) === 'answered') next[id] = told[id];
+  told = Object.assign(next, at); telling = false; tellDone = 'Claude has been told, and asks for your go in the chat.'; drawTell();
+  setTimeout(() => { tellDone = ''; drawTell(); }, 8000);
+  // (Should this fail, the worst is that the button is offered again after a reload.)
+  if (db) try { await db.doc('page/told').set({ at: { ...told } }); } catch {}
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) askChat(); });
+async function listen() {
+  const c = await window.claude?.use?.('comments').catch(() => null);
+  if (typeof c?.sendToClaude !== 'function' || typeof c.canSendToClaude !== 'function') return;     // (not on this page, or not for this viewer)
+  comments = c; await askChat(); drawTell();
 }
 
 document.getElementById('sort').addEventListener('click', () => { state.sort = state.sort === 'decided' ? 'proposed' : 'decided'; state.resort = true; draw(); });
@@ -606,7 +662,10 @@ async function start(kept) {
   for (const k of ['drafts', 'picks', 'orders']) Object.assign(state[k], kept?.[k]);
   window.claude?.hot?.snapshot?.(() => ({ drafts: state.drafts, picks: state.picks, orders: state.orders }));
   const timer = setTimeout(() => { if (!rows.size) msg.textContent = 'The decisions could not be loaded. Open the page again in a moment.'; }, 10000);
-  if (location.hostname === 'localhost' && window.SAMPLE) { clearTimeout(timer); for (const d of window.SAMPLE) { base.set(d.key, tidy(d)); show(d.key); } state.read = true; draw(); return; }
+  if (location.hostname === 'localhost' && window.SAMPLE) { clearTimeout(timer); for (const d of window.SAMPLE) { base.set(d.key, tidy(d)); show(d.key); } state.read = true;
+    // (A stand-in: nothing is sent. window.SAMPLE_CHAT = 'no_session' shows the page with no chat listening.)
+    comments = { canSendToClaude: async () => window.SAMPLE_CHAT || 'available', anchorFor: async () => null, sendToClaude: async () => { if (window.SAMPLE_SEND) await window.SAMPLE_SEND(); } }; toldRead = true;
+    draw(); return; }
   db = await window.claude?.use?.('db') ?? null;
   if (!db) { clearTimeout(timer); msg.textContent = 'The decisions cannot be read here. Open the page signed in to claude.ai.'; return; }
   db.collection('decisions').onSnapshot(snap => {
@@ -614,6 +673,11 @@ async function start(kept) {
     read(snap.docs);
     draw();
   }, () => { clearTimeout(timer); if (!rows.size) msg.textContent = 'The decisions could not be loaded. Open the page again in a moment.'; });
+  db.doc('page/told').onSnapshot(snap => {
+    const at = snap.data()?.at; told = Object.assign(Object.create(null), at && typeof at === 'object' ? at : null);
+    toldRead ||= !snap.metadata?.fromCache; drawTell();
+  }, () => { toldRead = true; drawTell(); });
+  listen();
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 </script>
